@@ -1,0 +1,8 @@
+{
+  "plugin-id": "wo-cmd-route-fix",
+  "author": "RTHLanStar",
+  "version": "0.0.4",
+  "description": "修复网易租赁服下 FateArk 接入点 sendwocmd(wo/) 指令被服务端静默丢弃导致插件消息与指令无反应的问题；内置同目标 tellraw 微批合并(<=340B)、超长文本自动分行防断连与 260ms 限速防吞包队列，自动路由至可用的 sendwscmd(ws/) 通道。",
+  "plugin-type": "classic",
+  "pre-plugins": {}
+}
