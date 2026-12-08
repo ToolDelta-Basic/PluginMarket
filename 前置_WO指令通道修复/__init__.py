@@ -1,176 +1,207 @@
+"""Route sendwocmd(wo/) to paced sendwscmd(ws/) for NetEase rental servers."""
+
 import json
 import queue
 import threading
 import time
+from typing import Any
+
 from tooldelta import Plugin, fmts, plugin_entry
 
-
+PLUGIN_VERSION = (0, 0, 4)
 MAX_TELLRAW_BYTES = 340
 COALESCE_WINDOW_SEC = 0.04
 DISPATCH_INTERVAL_SEC = 0.26
+STATE_ATTR = "wo_cmd_route_fix_state"
+
+
+def parse_simple_tellraw(cmd: str) -> tuple[str, str] | None:
+    """Parse single-segment rawtext tellraw into (prefix, text)."""
+    if not cmd.lstrip("/").startswith("tellraw "):
+        return None
+    json_start = cmd.find("{")
+    if json_start <= 0:
+        return None
+    try:
+        payload = json.loads(cmd[json_start:])
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    rawtext = payload.get("rawtext")
+    if not isinstance(rawtext, list) or len(rawtext) != 1:
+        return None
+    item = rawtext[0]
+    if isinstance(item, dict) and isinstance(item.get("text"), str):
+        return cmd[:json_start], item["text"]
+    return None
+
+
+def build_tellraw(prefix: str, text: str) -> str:
+    """Serialize prefix and message text into a compact tellraw command."""
+    return prefix + json.dumps({"rawtext": [{"text": text}]}, ensure_ascii=False)
+
+
+def split_oversized_tellraw(cmd: str) -> list[str]:
+    """Split multiline tellraw commands above MAX_TELLRAW_BYTES per line."""
+    if len(cmd.encode("utf-8")) <= MAX_TELLRAW_BYTES:
+        return [cmd]
+    parsed = parse_simple_tellraw(cmd)
+    if parsed is None or "\n" not in parsed[1]:
+        return [cmd]
+    prefix, text = parsed
+    parts = [build_tellraw(prefix, line) for line in text.split("\n") if line != ""]
+    return parts or [cmd]
+
+
+class WoPacedDispatcher:
+    """Coalesce consecutive same-target tellraws and pace outgoing commands."""
+
+    def __init__(self, launcher: Any, orig_wo: Any) -> None:
+        """Initialize background queue, stop signal, and worker thread."""
+        self.launcher = launcher
+        self.orig_wo = orig_wo
+        self.stop_event = threading.Event()
+        self.cmd_queue: queue.Queue[str] = queue.Queue(maxsize=2048)
+        self.pending: str | None = None
+        self.worker = threading.Thread(
+            target=self.worker_loop, name="mcsm-wo-paced-sender", daemon=True
+        )
+        self.worker.start()
+
+    def enqueue(self, cmd: str) -> None:
+        """Split oversized tellraws and enqueue commands without blocking callers."""
+        for sub_cmd in split_oversized_tellraw(cmd):
+            try:
+                self.cmd_queue.put_nowait(sub_cmd)
+            except queue.Full:
+                self.dispatch_one(sub_cmd)
+
+    def stop(self) -> None:
+        """Signal the background worker thread to exit cleanly on reload."""
+        self.stop_event.set()
+
+    @staticmethod
+    def try_send(sender: Any, cmd: str, use_wait_flag: bool) -> bool:
+        """Invoke a launcher send method; return False only when unsupported."""
+        if not callable(sender):
+            return False
+        try:
+            if use_wait_flag:
+                sender(cmd, waitForResp=False)
+            else:
+                sender(cmd)
+        except (NotImplementedError, AttributeError):
+            return False
+        except Exception:
+            return True
+        return True
+
+    def dispatch_one(self, cmd: str) -> None:
+        """Send one command via sendwscmd, falling back to sendcmd then orig_wo."""
+        sendws = getattr(self.launcher, "sendwscmd", None)
+        if self.try_send(sendws, cmd, use_wait_flag=True):
+            return
+        sendc = getattr(self.launcher, "sendcmd", None)
+        if self.try_send(sendc, cmd, use_wait_flag=True):
+            return
+        self.try_send(self.orig_wo, cmd, use_wait_flag=False)
+
+    def next_queued_cmd(self) -> str | None:
+        """Fetch next command from pending slot or bounded queue wait."""
+        if self.pending is not None:
+            cmd = self.pending
+            self.pending = None
+            return cmd
+        try:
+            return self.cmd_queue.get(timeout=0.2)
+        except queue.Empty:
+            return None
+
+    def coalesce_tellraw(self, first_cmd: str) -> str:
+        """Merge consecutive same-target tellraws within COALESCE_WINDOW_SEC."""
+        parsed = parse_simple_tellraw(first_cmd)
+        if parsed is None:
+            return first_cmd
+        prefix, acc_text = parsed
+        deadline = time.monotonic() + COALESCE_WINDOW_SEC
+        while not self.stop_event.is_set():
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                break
+            try:
+                nxt = self.cmd_queue.get(timeout=rem)
+            except queue.Empty:
+                break
+            nxt_parsed = parse_simple_tellraw(nxt)
+            if nxt_parsed is None or nxt_parsed[0] != prefix:
+                self.pending = nxt
+                break
+            candidate_text = f"{acc_text}\n{nxt_parsed[1]}"
+            if len(build_tellraw(prefix, candidate_text).encode("utf-8")) > MAX_TELLRAW_BYTES:
+                self.pending = nxt
+                break
+            acc_text = candidate_text
+        return build_tellraw(prefix, acc_text)
+
+    def worker_loop(self) -> None:
+        """Drain commands sequentially while honoring DISPATCH_INTERVAL_SEC."""
+        while not self.stop_event.is_set():
+            first_cmd = self.next_queued_cmd()
+            if first_cmd is None or self.stop_event.is_set():
+                continue
+            self.dispatch_one(self.coalesce_tellraw(first_cmd))
+            time.sleep(DISPATCH_INTERVAL_SEC)
 
 
 class WoCmdRouteFix(Plugin):
+    """ToolDelta classic plugin routing sendwocmd(wo/) via paced sendwscmd(ws/)."""
+
     name = "前置-WO指令通道修复"
     author = "RTHLanStar"
-    version = (0, 0, 4)
+    version = PLUGIN_VERSION
 
-    def __init__(self, frame):
+    def __init__(self, frame: Any) -> None:
+        """Register lifecycle hooks and patch launcher sendwocmd immediately."""
         super().__init__(frame)
-        self._patch_sendwocmd()
+        self.patch_sendwocmd()
         self.ListenPreload(self.on_def)
         self.ListenActive(self.on_inject)
 
-    def on_def(self):
-        self._patch_sendwocmd()
+    def on_def(self) -> None:
+        """Ensure sendwocmd stays patched during plugin preload phase."""
+        self.patch_sendwocmd()
 
-    def on_inject(self):
-        self._patch_sendwocmd()
+    def on_inject(self) -> None:
+        """Ensure sendwocmd stays patched once plugins become active."""
+        self.patch_sendwocmd()
 
-    @staticmethod
-    def _parse_simple_tellraw(cmd: str) -> tuple[str, str] | None:
-        stripped = cmd.lstrip("/")
-        if not stripped.startswith("tellraw "):
-            return None
-        json_start = cmd.find("{")
-        if json_start <= 0:
-            return None
-        prefix = cmd[:json_start]
-        try:
-            payload = json.loads(cmd[json_start:])
-        except Exception:
-            return None
-        rawtext = payload.get("rawtext") if isinstance(payload, dict) else None
-        if (
-            isinstance(rawtext, list)
-            and len(rawtext) == 1
-            and isinstance(rawtext[0], dict)
-            and isinstance(rawtext[0].get("text"), str)
-        ):
-            return prefix, rawtext[0]["text"]
-        return None
-
-    @classmethod
-    def _build_tellraw(cls, prefix: str, text: str) -> str:
-        return prefix + json.dumps({"rawtext": [{"text": text}]}, ensure_ascii=False)
-
-    @classmethod
-    def _split_oversized_tellraw(cls, cmd: str) -> list[str]:
-        if len(cmd.encode("utf-8")) <= MAX_TELLRAW_BYTES:
-            return [cmd]
-        parsed = cls._parse_simple_tellraw(cmd)
-        if parsed is None or "\n" not in parsed[1]:
-            return [cmd]
-        prefix, text = parsed
-        parts: list[str] = []
-        for line in text.split("\n"):
-            if line == "":
-                continue
-            parts.append(cls._build_tellraw(prefix, line))
-        return parts or [cmd]
-
-    def _patch_sendwocmd(self):
+    def patch_sendwocmd(self) -> None:
+        """Install or upgrade the WoPacedDispatcher hook on frame.launcher."""
         launcher = getattr(self.frame, "launcher", None)
         if launcher is None:
             return
-        if getattr(launcher, "_mcsm_wo_patch_ver", None) == (0, 0, 4):
+        state = getattr(launcher, STATE_ATTR, None)
+        if isinstance(state, dict) and state.get("version") == PLUGIN_VERSION:
             return
+        if isinstance(state, dict) and callable(getattr(state.get("dispatcher"), "stop", None)):
+            state["dispatcher"].stop()
 
-        prev_stop = getattr(launcher, "_mcsm_wo_stop_event", None)
-        if prev_stop is not None:
-            prev_stop.set()
-
-        orig_wo = getattr(launcher, "_orig_sendwocmd", None) or getattr(
-            launcher, "sendwocmd", None
+        orig_wo = (
+            state.get("orig_wo")
+            if isinstance(state, dict)
+            else getattr(launcher, "sendwocmd", None)
         )
         if not callable(orig_wo):
             return
-        launcher._orig_sendwocmd = orig_wo
 
-        stop_event = threading.Event()
-        cmd_queue: queue.Queue[str] = queue.Queue(maxsize=2048)
-
-        def _dispatch_one(cmd: str):
-            sendws = getattr(launcher, "sendwscmd", None)
-            if callable(sendws):
-                try:
-                    sendws(cmd, waitForResp=False)
-                    return
-                except (NotImplementedError, AttributeError):
-                    pass
-                except Exception:
-                    return
-            sendc = getattr(launcher, "sendcmd", None)
-            if callable(sendc):
-                try:
-                    sendc(cmd, waitForResp=False)
-                    return
-                except (NotImplementedError, AttributeError):
-                    pass
-                except Exception:
-                    return
-            try:
-                orig_wo(cmd)
-            except Exception:
-                pass
-
-        def _worker():
-            pending: str | None = None
-            while not stop_event.is_set():
-                if pending is not None:
-                    first_cmd = pending
-                    pending = None
-                else:
-                    try:
-                        first_cmd = cmd_queue.get(timeout=0.2)
-                    except queue.Empty:
-                        continue
-                if stop_event.is_set():
-                    break
-
-                parsed = self._parse_simple_tellraw(first_cmd)
-                if parsed is not None:
-                    prefix, acc_text = parsed
-                    deadline = time.monotonic() + COALESCE_WINDOW_SEC
-                    while not stop_event.is_set():
-                        rem = deadline - time.monotonic()
-                        if rem <= 0:
-                            break
-                        try:
-                            nxt = cmd_queue.get(timeout=rem)
-                        except queue.Empty:
-                            break
-                        nxt_parsed = self._parse_simple_tellraw(nxt)
-                        if nxt_parsed is None or nxt_parsed[0] != prefix:
-                            pending = nxt
-                            break
-                        candidate_text = acc_text + "\n" + nxt_parsed[1]
-                        candidate_cmd = self._build_tellraw(prefix, candidate_text)
-                        if len(candidate_cmd.encode("utf-8")) > MAX_TELLRAW_BYTES:
-                            pending = nxt
-                            break
-                        acc_text = candidate_text
-                    first_cmd = self._build_tellraw(prefix, acc_text)
-
-                _dispatch_one(first_cmd)
-                time.sleep(DISPATCH_INTERVAL_SEC)
-
-        worker = threading.Thread(
-            target=_worker, name="mcsm-wo-paced-sender", daemon=True
+        dispatcher = WoPacedDispatcher(launcher, orig_wo)
+        launcher.sendwocmd = dispatcher.enqueue
+        setattr(
+            launcher,
+            STATE_ATTR,
+            {"version": PLUGIN_VERSION, "orig_wo": orig_wo, "dispatcher": dispatcher},
         )
-        worker.start()
-
-        def _routed_sendwocmd(cmd: str):
-            for sub_cmd in self._split_oversized_tellraw(cmd):
-                try:
-                    cmd_queue.put_nowait(sub_cmd)
-                except queue.Full:
-                    _dispatch_one(sub_cmd)
-
-        launcher.sendwocmd = _routed_sendwocmd
-        launcher._mcsm_wo_stop_event = stop_event
-        launcher._mcsm_wo_patched = True
-        launcher._mcsm_wo_patch_ver = (0, 0, 4)
         fmts.print_suc(
             "§a[WO指令通道修复] 已启用合并发包(<=340B) + 260ms 限速队列将 sendwocmd(wo/) 路由至 sendwscmd(ws/)"
         )
