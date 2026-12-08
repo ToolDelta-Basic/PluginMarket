@@ -39,7 +39,8 @@ def parse_simple_tellraw(cmd: str) -> tuple[str, str] | None:
 
 def build_tellraw(prefix: str, text: str) -> str:
     """Serialize prefix and message text into a compact tellraw command."""
-    return prefix + json.dumps({"rawtext": [{"text": text}]}, ensure_ascii=False)
+    body = json.dumps({"rawtext": [{"text": text}]}, ensure_ascii=False)
+    return prefix + body
 
 
 def split_oversized_tellraw(cmd: str) -> list[str]:
@@ -50,12 +51,14 @@ def split_oversized_tellraw(cmd: str) -> list[str]:
     if parsed is None or "\n" not in parsed[1]:
         return [cmd]
     prefix, text = parsed
-    parts = [build_tellraw(prefix, line) for line in text.split("\n") if line != ""]
+    parts = [
+        build_tellraw(prefix, line) for line in text.split("\n") if line != ""
+    ]
     return parts or [cmd]
 
 
 class WoPacedDispatcher:
-    """Coalesce consecutive same-target tellraws and pace outgoing commands."""
+    """Coalesce same-target tellraws and pace outgoing commands."""
 
     def __init__(self, launcher: Any, orig_wo: Any) -> None:
         """Initialize background queue, stop signal, and worker thread."""
@@ -70,7 +73,7 @@ class WoPacedDispatcher:
         self.worker.start()
 
     def enqueue(self, cmd: str) -> None:
-        """Split oversized tellraws and enqueue commands without blocking callers."""
+        """Split oversized tellraws and enqueue without blocking callers."""
         for sub_cmd in split_oversized_tellraw(cmd):
             try:
                 self.cmd_queue.put_nowait(sub_cmd)
@@ -83,7 +86,7 @@ class WoPacedDispatcher:
 
     @staticmethod
     def try_send(sender: Any, cmd: str, use_wait_flag: bool) -> bool:
-        """Invoke a launcher send method; return False only when unsupported."""
+        """Invoke a launcher send method; return False when unsupported."""
         if not callable(sender):
             return False
         try:
@@ -98,7 +101,7 @@ class WoPacedDispatcher:
         return True
 
     def dispatch_one(self, cmd: str) -> None:
-        """Send one command via sendwscmd, falling back to sendcmd then orig_wo."""
+        """Send one command via sendwscmd, falling back to sendcmd/orig_wo."""
         sendws = getattr(self.launcher, "sendwscmd", None)
         if self.try_send(sendws, cmd, use_wait_flag=True):
             return
@@ -119,7 +122,7 @@ class WoPacedDispatcher:
             return None
 
     def coalesce_tellraw(self, first_cmd: str) -> str:
-        """Merge consecutive same-target tellraws within COALESCE_WINDOW_SEC."""
+        """Merge consecutive same-target tellraws within coalesce window."""
         parsed = parse_simple_tellraw(first_cmd)
         if parsed is None:
             return first_cmd
@@ -137,15 +140,16 @@ class WoPacedDispatcher:
             if nxt_parsed is None or nxt_parsed[0] != prefix:
                 self.pending = nxt
                 break
-            candidate_text = f"{acc_text}\n{nxt_parsed[1]}"
-            if len(build_tellraw(prefix, candidate_text).encode("utf-8")) > MAX_TELLRAW_BYTES:
+            candidate = f"{acc_text}\n{nxt_parsed[1]}"
+            merged = build_tellraw(prefix, candidate)
+            if len(merged.encode("utf-8")) > MAX_TELLRAW_BYTES:
                 self.pending = nxt
                 break
-            acc_text = candidate_text
+            acc_text = candidate
         return build_tellraw(prefix, acc_text)
 
     def worker_loop(self) -> None:
-        """Drain commands sequentially while honoring DISPATCH_INTERVAL_SEC."""
+        """Drain commands sequentially at DISPATCH_INTERVAL_SEC intervals."""
         while not self.stop_event.is_set():
             first_cmd = self.next_queued_cmd()
             if first_cmd is None or self.stop_event.is_set():
@@ -155,14 +159,14 @@ class WoPacedDispatcher:
 
 
 class WoCmdRouteFix(Plugin):
-    """ToolDelta classic plugin routing sendwocmd(wo/) via paced sendwscmd(ws/)."""
+    """ToolDelta plugin routing sendwocmd(wo/) via paced sendwscmd(ws/)."""
 
     name = "前置-WO指令通道修复"
     author = "RTHLanStar"
     version = PLUGIN_VERSION
 
     def __init__(self, frame: Any) -> None:
-        """Register lifecycle hooks and patch launcher sendwocmd immediately."""
+        """Register lifecycle hooks and patch launcher sendwocmd."""
         super().__init__(frame)
         self.patch_sendwocmd()
         self.ListenPreload(self.on_def)
@@ -184,8 +188,10 @@ class WoCmdRouteFix(Plugin):
         state = getattr(launcher, STATE_ATTR, None)
         if isinstance(state, dict) and state.get("version") == PLUGIN_VERSION:
             return
-        if isinstance(state, dict) and callable(getattr(state.get("dispatcher"), "stop", None)):
-            state["dispatcher"].stop()
+        if isinstance(state, dict):
+            prev = state.get("dispatcher")
+            if prev is not None and callable(getattr(prev, "stop", None)):
+                prev.stop()
 
         orig_wo = (
             state.get("orig_wo")
@@ -200,10 +206,15 @@ class WoCmdRouteFix(Plugin):
         setattr(
             launcher,
             STATE_ATTR,
-            {"version": PLUGIN_VERSION, "orig_wo": orig_wo, "dispatcher": dispatcher},
+            {
+                "version": PLUGIN_VERSION,
+                "orig_wo": orig_wo,
+                "dispatcher": dispatcher,
+            },
         )
         fmts.print_suc(
-            "§a[WO指令通道修复] 已启用合并发包(<=340B) + 260ms 限速队列将 sendwocmd(wo/) 路由至 sendwscmd(ws/)"
+            "§a[WO指令通道修复] 已启用合并发包(<=340B) + 260ms 限速队列"
+            "将 sendwocmd(wo/) 路由至 sendwscmd(ws/)"
         )
 
 
