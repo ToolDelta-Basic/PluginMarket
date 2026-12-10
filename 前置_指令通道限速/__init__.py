@@ -16,65 +16,126 @@ CommandOutput；调用方等不到回包，就会报「获取命令 xxx 返回�
 * 超时时间仍从“指令实际发出”时开始计算；
 * 只包装 sendwscmd / sendcmd / sendaicmd；sendwocmd 由 WO 修复插件处理。
 """
+
+from __future__ import annotations
+
 import threading
 import time
+from collections.abc import Callable
+from typing import Any
 
 from tooldelta import Plugin, fmts, plugin_entry
 
 MIN_SEND_INTERVAL = 0.35
 PATCH_VERSION = (0, 0, 1)
+PACED_METHODS = ("sendwscmd", "sendcmd", "sendaicmd")
+
+
+class CommandPacer:
+    """线程安全的指令发送时间槽调度器。"""
+
+    def __init__(self, interval: float) -> None:
+        """记录最小发送间隔并初始化全局时间槽。
+
+        Args:
+            interval: 两条指令之间的最小间隔（秒）。
+        """
+        self.interval = interval
+        self._lock = threading.Lock()
+        self._next_slot = 0.0
+
+    def pace(self) -> None:
+        """等待并占用当前线程可用的下一个发送时间槽。"""
+        with self._lock:
+            now = time.monotonic()
+            slot = max(now, self._next_slot)
+            self._next_slot = slot + self.interval
+        delay = slot - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
+
+
+class PacedSender:
+    """把原始发送方法包装为带全局发送间隔的版本。"""
+
+    def __init__(
+        self,
+        original: Callable[..., Any],
+        pacer: CommandPacer,
+    ) -> None:
+        """保存原始发送方法与调度器。
+
+        Args:
+            original: launcher 上原始的发送方法。
+            pacer: 共享的发送时间槽调度器。
+        """
+        self.original = original
+        self.pacer = pacer
+
+    def __call__(
+        self,
+        cmd: str,
+        waitForResp: bool = False,
+        timeout: float = 30,
+    ) -> Any:
+        """等待发送时间槽后转发到原始发送方法。
+
+        Args:
+            cmd: Minecraft 指令。
+            waitForResp: 是否等待指令返回。
+            timeout: 等待返回的超时时间（秒）。
+
+        Returns:
+            原始发送方法的返回值。
+        """
+        self.pacer.pace()
+        return self.original(cmd, waitForResp, timeout)
 
 
 class CmdChannelPacer(Plugin):
+    """给 launcher 的指令发送方法加全局最小发送间隔。"""
+
     name = "前置-指令通道限速"
     author = "一个高质量的神秘人"
     version = PATCH_VERSION
 
-    def __init__(self, frame):
+    def __init__(self, frame: Any) -> None:
+        """初始化插件并立即尝试安装发送间隔包装。
+
+        Args:
+            frame: ToolDelta 框架对象。
+        """
         super().__init__(frame)
         self._patch()
 
-    def on_def(self):
+    def on_def(self) -> None:
+        """预加载阶段确保发送间隔包装已安装。"""
         self._patch()
 
-    def on_inject(self):
+    def on_inject(self) -> None:
+        """激活阶段确保发送间隔包装已安装。"""
         self._patch()
 
-    def _patch(self):
+    def _patch(self) -> None:
+        """安装发送间隔包装；当前版本已安装时直接返回。"""
         launcher = getattr(self.frame, "launcher", None)
         if launcher is None:
             return
         if getattr(launcher, "_cmd_pacer_ver", None) == PATCH_VERSION:
             return
-        schedule_lock = threading.Lock()
-        state = {"next": 0.0}
-
-        def pace():
-            with schedule_lock:
-                now = time.monotonic()
-                slot = max(now, state["next"])
-                state["next"] = slot + MIN_SEND_INTERVAL
-            delay = slot - time.monotonic()
-            if delay > 0:
-                time.sleep(delay)
-
-        def make_wrapper(original):
-            def wrapper(cmd, waitForResp=False, timeout=30):
-                pace()
-                return original(cmd, waitForResp, timeout)
-
-            return wrapper
-
-        patched = []
-        for method_name in ("sendwscmd", "sendcmd", "sendaicmd"):
+        pacer = CommandPacer(MIN_SEND_INTERVAL)
+        patched: list[str] = []
+        for method_name in PACED_METHODS:
             original = getattr(launcher, method_name, None)
             if not callable(original):
                 continue
-            setattr(launcher, method_name, make_wrapper(original))
+            setattr(launcher, method_name, PacedSender(original, pacer))
             patched.append(method_name)
-        launcher._cmd_pacer_ver = PATCH_VERSION
+        setattr(launcher, "_cmd_pacer_ver", PATCH_VERSION)
+        interval_ms = MIN_SEND_INTERVAL * 1000
         fmts.print_suc(
-            f"§a[指令通道限速] 已启用：{'/'.join(patched)} 发送间隔 ≥ {MIN_SEND_INTERVAL*1000:.0f}ms"
+            f"§a[指令通道限速] 已启用：{'/'.join(patched)} "
+            f"发送间隔 ≥ {interval_ms:.0f}ms"
         )
 
 
