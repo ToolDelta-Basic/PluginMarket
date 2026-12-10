@@ -1,0 +1,9 @@
+{
+  "plugin-id": "cmd-channel-pacer",
+  "author": "一个高质量的神秘人",
+  "version": "0.0.1",
+  "description": "给插件发送指令加全局最小间隔（默认 350ms），避免突发/并发指令超过网易租赁服 CommandRequest 限流被静默丢弃，从发送端缓解「获取命令返回超时」；不改指令内容、不串行等待。",
+  "plugin-type": "classic",
+  "pre-plugins": {},
+  "enabled": true
+}
