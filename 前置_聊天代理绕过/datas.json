@@ -1,0 +1,9 @@
+{
+  "author": "ToolDelta",
+  "version": "0.0.1",
+  "plugin-type": "classic",
+  "description": "在主世界放一个常加载的盔甲架来代发 tellraw 消息, 帮所有走 say_to 和 player.show 的插件绕开网易每秒 5 条的聊天限速",
+  "pre-plugins": {},
+  "plugin-id": "聊天代理绕过",
+  "enabled": true
+}
