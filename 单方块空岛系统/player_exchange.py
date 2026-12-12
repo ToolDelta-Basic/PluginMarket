@@ -134,10 +134,11 @@ def shop_add_item(self, player_name, player_uuid):
     for item in item_data:
         shop_list += f"§b{item[0]} §fx §e{item[1]}§f, "
 
-    rawtext = "{\"rawtext\": [{\"text\": \"" + self.exchange_menu_head + "\"}]}"  # noqa: Q003
-    self.game_ctrl.sendwocmd(f'/tellraw @a {rawtext}')  # noqa: Q000
-    rawtext = "{\"rawtext\": [{\"text\": \"§b" + player_name + " §f发布了商品 §b" + shop_name + "§f，价格为 §b" + str(price) + " §f。其中包含物品：§b" + f"{shop_list}" + "\"}]}"  # noqa: Q003
-    self.game_ctrl.sendwocmd(f'/tellraw @a {rawtext}')  # noqa: Q000
+    self.game_ctrl.say_to("@a", self.exchange_menu_head)
+    self.game_ctrl.say_to(
+        "@a",
+        f"§b{player_name} §f发布了商品 §b{shop_name}§f，价格为 §b{price} §f。其中包含物品：§b{shop_list}",
+    )
     return
 def shop_check(self, player_name, player_uuid):
     shop_path = os.path.join(self.data_path, "shops.json")

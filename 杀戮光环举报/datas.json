@@ -1,7 +1,7 @@
 {
     "plugin-id": "杀戮光环举报",
     "author": "丸山彩",
-    "version": "0.0.2",
+    "version": "0.0.3",
     "description": "举报使用杀戮光环的玩家并对其检测。",
     "plugin-type": "classic",
     "pre-plugins": {

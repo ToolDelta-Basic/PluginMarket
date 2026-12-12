@@ -1,7 +1,7 @@
 {
     "plugin-id": "服务器黑名单封禁系统",
     "author": "丸山彩",
-    "version": "0.5.4",
+    "version": "0.5.5",
     "description": "通过nv1拉黑式封禁玩家，同时是一个前置插件",
     "plugin-type": "classic",
     "pre-plugins": {

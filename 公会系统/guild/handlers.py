@@ -297,8 +297,9 @@ def _handle_announcement(self, player: Player) -> bool:
             # 通知在线成员
             for member in guild_data.members:
                 if member.name in self.game_ctrl.allplayers:
-                    self.game_ctrl.sendcmd(
-                        f'/tellraw {member.name} {{"rawtext":[{{"text":"§l§a公会 §d>> §r公告已更新，输入 .公会 公告 查看"}}]}}'
+                    self.game_ctrl.say_to(
+                        member.name,
+                        "§l§a公会 §d>> §r公告已更新，输入 .公会 公告 查看",
                     )
         except Exception as e:
             player.show("§l§a公会 §d>> §r更新公告失败")
@@ -936,8 +937,9 @@ def _handle_vault_buy(self, player: Player, guild: GuildData) -> bool:
 
     # 通知卖家
     if seller_member and item.seller in self.game_ctrl.allplayers:
-        self.game_ctrl.sendcmd(
-            f'/tellraw {item.seller} {{"rawtext":[{{"text":"§l§a公会仓库 §d>> §r你的 {item_name} x{item.count} 被 {player.name} 购买了，获 {seller_income} 贡献点"}}]}}'
+        self.game_ctrl.say_to(
+            item.seller,
+            f"§l§a公会仓库 §d>> §r你的 {item_name} x{item.count} 被 {player.name} 购买了，获 {seller_income} 贡献点",
         )
 
     return True
@@ -1170,8 +1172,9 @@ def _handle_create_guild(self, player: Player, player_xuid: str) -> bool:
     if self.guild_manager.create_guild(player_xuid, player.name, guild_name):
         player.show(f"§l§a公会 §d>> §r已创建公会 §e{guild_name}")
         # 通知所有在线玩家
-        self.game_ctrl.sendcmd(
-            f'/tellraw @a {{"rawtext":[{{"text":"§l§a公会 §d>> §r§e{player.name}§r 创建了公会 §e{guild_name}§r！"}}]}}'
+        self.game_ctrl.say_to(
+            "@a",
+            f"§l§a公会 §d>> §r§e{player.name}§r 创建了公会 §e{guild_name}§r！",
         )
     else:
         player.show("§l§a公会 §d>> §r该公会名已存在")
@@ -1244,8 +1247,9 @@ def _handle_join_guild(self, player: Player) -> bool:
     inviter = online_inviters[0]  # 可以改进为选择职位最高的
     
     # 发送申请
-    self.game_ctrl.sendcmd(
-        f'/tellraw {inviter} {{"rawtext":[{{"text":"§l§a公会 §d>> §r§e{player.name} §f申请加入公会 §e{target_guild.name}\\n§f输入 §a同意 §f或 §c拒绝"}}]}}'
+    self.game_ctrl.say_to(
+        inviter,
+        f"§l§a公会 §d>> §r§e{player.name} §f申请加入公会 §e{target_guild.name}\n§f输入 §a同意 §f或 §c拒绝",
     )
     player.show(f"已向 {inviter} 发送加入申请")
     
@@ -1253,14 +1257,13 @@ def _handle_join_guild(self, player: Player) -> bool:
     if reply == "同意":
         if self.guild_manager.add_member(target_guild.name, player.name, inviter):
             player.show(f"§l§a公会 §d>> §r你已加入公会 {target_guild.name}")
-            self.game_ctrl.sendcmd(
-                f'/tellraw {inviter} {{"rawtext":[{{"text":"§l§a公会 §d>> §r已同意申请"}}]}}'
-            )
+            self.game_ctrl.say_to(inviter, "§l§a公会 §d>> §r已同意申请")
             # 通知其他在线成员
             for member in target_guild.members:
                 if member.name in self.game_ctrl.allplayers and member.name != player.name:
-                    self.game_ctrl.sendcmd(
-                        f'/tellraw {member.name} {{"rawtext":[{{"text":"§l§a公会 §d>> §r§e{player.name}§r 加入了公会"}}]}}'
+                    self.game_ctrl.say_to(
+                        member.name,
+                        f"§l§a公会 §d>> §r§e{player.name}§r 加入了公会",
                     )
     elif reply == "拒绝":
         player.show("§l§a公会 §d>> §r你的申请被拒绝了")
@@ -1309,8 +1312,9 @@ def _handle_dissolve_guild(self, player: Player, player_xuid: str) -> bool:
     # 通知所有在线成员
     for member in guild.members:
         if member.name in self.game_ctrl.allplayers:
-            self.game_ctrl.sendcmd(
-                f'/tellraw {member.name} {{"rawtext":[{{"text":"§l§a公会 §d>> §r公会 §e{guild.name}§r 已被解散"}}]}}'
+            self.game_ctrl.say_to(
+                member.name,
+                f"§l§a公会 §d>> §r公会 §e{guild.name}§r 已被解散",
             )
     
     guilds = self.guild_manager._load_guilds(force_reload=True)
@@ -1348,9 +1352,7 @@ def _handle_kick_member(self, player: Player) -> bool:
         
         # 通知被踢玩家
         if target.name in self.game_ctrl.allplayers:
-            self.game_ctrl.sendcmd(
-                f'/tellraw {target.name} {{"rawtext":[{{"text":"§l§a公会 §d>> §r你已被踢出公会"}}]}}'
-            )
+            self.game_ctrl.say_to(target.name, "§l§a公会 §d>> §r你已被踢出公会")
     
     return True
 
@@ -1571,9 +1573,7 @@ def _handle_transfer_ownership(self, player: Player) -> bool:
     
     # 通知新会长
     if new_owner.name in self.game_ctrl.allplayers:
-        self.game_ctrl.sendcmd(
-            f'/tellraw {new_owner.name} {{"rawtext":[{{"text":"§l§a公会 §d>> §r你已成为公会会长！"}}]}}'
-        )
+        self.game_ctrl.say_to(new_owner.name, "§l§a公会 §d>> §r你已成为公会会长！")
     
     return True
 

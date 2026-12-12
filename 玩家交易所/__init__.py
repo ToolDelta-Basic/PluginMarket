@@ -16,7 +16,7 @@ import os, time
 class NewPlugin(Plugin):
     name = "玩家交易所"
     author = "猫七街"
-    version = (0, 0, 1)
+    version = (0, 0, 2)
 
     def __init__(self, frame):
         super().__init__(frame)
@@ -133,20 +133,11 @@ class NewPlugin(Plugin):
 
                         save_data(self._data_path, self.shops)
 
-                        rawtext = '{"rawtext": [{"text": "' + self.menu_head + '"}]}'
-                        self.game_ctrl.sendwocmd(f"/tellraw @a {rawtext}")
-                        rawtext = (
-                            '{"rawtext": [{"text": "§b'
-                            + player_name
-                            + " §f发布了商品 §b"
-                            + shop_name
-                            + "§f，价格为 §b"
-                            + str(price)
-                            + " §f。其中包含物品：§b"
-                            + f"{shop_list}"
-                            + '"}]}'
+                        self.game_ctrl.say_to("@a", self.menu_head)
+                        self.game_ctrl.say_to(
+                            "@a",
+                            f"§b{player_name} §f发布了商品 §b{shop_name}§f，价格为 §b{price} §f。其中包含物品：§b{shop_list}",
                         )
-                        self.game_ctrl.sendwocmd(f"/tellraw @a {rawtext}")
                         self.game_ctrl.sendwocmd(
                             f"/kill @e [type =! player, x = {int(pos[0])}, y = {int(pos[1])}, z = {int(pos[2])}, r = 1]"
                         )

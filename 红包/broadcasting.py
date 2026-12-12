@@ -45,4 +45,4 @@ class RedPacketBroadcastMixin:
 
     def _broadcast_raw(self, message: str) -> None:
         """安全序列化并向全服发送消息。"""
-        self.game_ctrl.sendwocmd(f"/tellraw @a {tellraw_payload(message)}")
+        self.game_ctrl.raw_say_to("@a", tellraw_payload(message))

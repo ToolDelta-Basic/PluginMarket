@@ -21,7 +21,7 @@ import random
 class airisland(Plugin):
     name = "单方块空岛系统"
     author = "猫七街"
-    version = (0, 0, 5)
+    version = (0, 0, 6)
 
     def __init__(self, frame):
         super().__init__(frame)

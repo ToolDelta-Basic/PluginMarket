@@ -15,7 +15,7 @@ import time
 class whitelist_and_opcheck(Plugin):
     name = "白名单&管理员检测"
     author = "猫七街"
-    version = (1, 1, 0)
+    version = (1, 1, 1)
 
     def __init__(self, frame):
         super().__init__(frame)
@@ -92,10 +92,10 @@ class whitelist_and_opcheck(Plugin):
         flag = game_utils.is_op(player_name)
         if flag:
             if player_uuid not in self._cfg["管理员检测"]["管理员列表"]:
-                self.game_ctrl.sendwocmd(f"/say 检测到存在非法管理员：{player_name}")
+                self.game_ctrl.say_to("@a", f"检测到存在非法管理员：{player_name}")
                 self.game_ctrl.sendwocmd(f"/deop {player_name}")
-                self.game_ctrl.sendwocmd(
-                    f"/tell {player_name} {self._cfg['管理员检测']['提示词']}"
+                self.game_ctrl.say_to(
+                    player_name, self._cfg["管理员检测"]["提示词"]
                 )
                 return
 

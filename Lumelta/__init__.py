@@ -58,7 +58,7 @@ def sync_folders(src_dir, dst_dir, force_overwrite=None):
 class LumeltaPlugin(Plugin):
     name = "Lumelta"
     author = "Yeah"
-    version = (0, 0, 1)
+    version = (0, 0, 2)
 
     def __init__(self, frame):
         super().__init__(frame)

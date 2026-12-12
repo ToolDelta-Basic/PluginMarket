@@ -25,7 +25,7 @@ class KillAuraReport(Plugin):
 
     name = "杀戮光环举报"
     author = "丸山彩"
-    version = (0, 0, 2)
+    version = (0, 0, 3)
 
     def __init__(self, frame: ToolDelta):
         super().__init__(frame)
@@ -485,10 +485,7 @@ class KillAuraReport(Plugin):
     def _tell(self, player_name: str, text: str):
         """tellraw 给单个玩家"""
         try:
-            raw = {"rawtext": [{"text": text}]}
-            raw_s = json.dumps(raw, ensure_ascii=False)
-            cmd = f'/tellraw @a[name="{player_name}"] {raw_s}'
-            self.game_ctrl.sendaicmd(cmd)
+            self.game_ctrl.say_to(player_name, text)
         except Exception:
             pass
 

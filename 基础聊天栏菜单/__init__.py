@@ -39,7 +39,7 @@ class ChatbarTriggers:
 class ChatbarMenu(Plugin):
     name = "基础聊天栏菜单"
     author = "帥気的男主角" # 别骂了别骂了
-    version = (0, 3, 0)
+    version = (0, 3, 1)
     description = "为服务器提供聊天栏菜单功能"
 
     def __init__(self, frame):
@@ -335,7 +335,7 @@ class ChatbarMenu(Plugin):
     def handle_ai_command(self, player: str, args: list[str]):
         text = " ".join(args)
         response = askai(text)
-        self.game_ctrl.sendcmd(f"/tellraw @a {{\"rawtext\":[{{\"text\":\"§e{player} 与 AI 对话: §b{text}§e\nAI 回答: §b{response}\"}}]}}")
+        self.game_ctrl.say_to("@a", f"§e{player} 与 AI 对话: §b{text}§e\nAI 回答: §b{response}")
 
 entry = plugin_entry(ChatbarMenu, "聊天栏菜单")
 

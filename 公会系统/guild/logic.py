@@ -256,9 +256,7 @@ def _send_guild_message(self, guild: GuildData, sender: str, message: str):
     # 发送给所有在线的公会成员
     for member in guild.members:
         if member.name in self.game_ctrl.allplayers:
-            self.game_ctrl.sendcmd(
-                f'/tellraw {member.name} {{"rawtext":[{{"text":"{chat_msg}"}}]}}'
-            )
+            self.game_ctrl.say_to(member.name, chat_msg)
 
 def on_chat_packet(self, packet):
     """处理聊天数据包"""
@@ -320,8 +318,9 @@ def guild_exp_task(self):
         self.guild_manager.save_guilds(guilds)
         
         for guild_name, new_level in level_ups:
-            self.game_ctrl.sendcmd(
-                f'/tellraw @a {{"rawtext":[{{"text":"§l§a公会 §d>> §r公会 §e{guild_name}§r 升级到了 §e{new_level}§r 级！"}}]}}'
+            self.game_ctrl.say_to(
+                "@a",
+                f"§l§a公会 §d>> §r公会 §e{guild_name}§r 升级到了 §e{new_level}§r 级！",
             )
             
 def update_online_task(self):
@@ -401,8 +400,9 @@ def update_task_progress(self, player_name: str, task_type: str, target: str, am
 
                 # 通知玩家
                 if player_name in self.game_ctrl.allplayers:
-                    self.game_ctrl.sendcmd(
-                        f'/tellraw {player_name} {{"rawtext":[{{"text":"§l§a公会任务 §d>> §r任务 \'{task.name}\' 已完成！获得 {task.reward_contribution} 贡献点和 {task.reward_exp} 公会经验"}}]}}'
+                    self.game_ctrl.say_to(
+                        player_name,
+                        f"§l§a公会任务 §d>> §r任务 '{task.name}' 已完成！获得 {task.reward_contribution} 贡献点和 {task.reward_exp} 公会经验",
                     )
 
                 guild.add_log(f"{player_name} 完成了任务: {task.name}")

@@ -1,7 +1,7 @@
 {
   "plugin-id": "red_packet",
   "author": "Q3CC",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "支持全服口令领取及手气最佳播报，未领完金额自动退回。",
   "plugin-type": "classic",
   "pre-plugins": {

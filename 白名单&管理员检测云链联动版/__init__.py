@@ -10,7 +10,7 @@ class WhitelistAndOpCheck(Plugin):
 
     name = "白名单&管理员检测云链联动版"
     author = "猫七街"
-    version = (1, 1, 2)
+    version = (1, 1, 3)
     description = "白名单与管理员状态检测，并向其他插件暴露可复用的管理 API。"
 
     DEFAULT_CFG = {
@@ -257,10 +257,10 @@ class WhitelistAndOpCheck(Plugin):
         is_server_op = game_utils.is_op(player_name)
 
         if is_server_op and not is_registered_admin:
-            self.game_ctrl.sendwocmd(f"/say 检测到存在非法管理员：{player_name}")
+            self.game_ctrl.say_to("@a", f"检测到存在非法管理员：{player_name}")
             self.game_ctrl.sendwocmd(f"/deop {player_name}")
-            self.game_ctrl.sendwocmd(
-                f"/tell {player_name} {self._cfg['管理员检测']['提示词']}"
+            self.game_ctrl.say_to(
+                player_name, self._cfg["管理员检测"]["提示词"]
             )
             return
 

@@ -28,7 +28,7 @@ class LuckyRedPacket(RedPacketBroadcastMixin, Plugin):
 
     name = "红包"
     author = "Q3CC"
-    version = (0, 2, 3)
+    version = (0, 2, 4)
     description = "支持全服口令领取的拼手气红包"
 
     def __init__(self, frame: Any) -> None:

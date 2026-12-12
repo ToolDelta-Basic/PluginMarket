@@ -49,7 +49,7 @@ def _json_escape(s: str):
 class ServerBlacklistGateway(Plugin):
     name = "服务器黑名单封禁系统"
     author = "丸山彩"
-    version = (0, 5, 4)
+    version = (0, 5, 5)
     description = "通过nv1拉黑式封禁玩家，同时是一个前置插件"
 
     def __init__(self, frame):
@@ -338,21 +338,14 @@ class ServerBlacklistGateway(Plugin):
         return player_name.lower() in allow
 
     def _tell(self, player_name: str, text: str):
-        msg = _json_escape(text)
-        cmd = f'/tellraw "{_json_escape(player_name)}" {{"rawtext":[{{"text":"{msg}"}}]}}'
         try:
             gc = self.frame.get_game_control()
         except Exception:
             gc = None
         if gc:
             try:
-                if hasattr(gc, "sendwocmd"):
-                    gc.sendwocmd(cmd); return
-            except Exception:
-                pass
-            try:
-                if hasattr(gc, "runcmd"):
-                    gc.runcmd(cmd); return
+                if hasattr(gc, "say_to"):
+                    gc.say_to(player_name, text); return
             except Exception:
                 pass
         fmts.print_inf(f"[TELLRAW→{player_name}] {text}")

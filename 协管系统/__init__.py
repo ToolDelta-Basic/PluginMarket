@@ -9,7 +9,7 @@ from .deepseek import DeepSeek
 class Auxiliary(Plugin):
     name = "协管系统"
     author = "果_k"
-    version = (0, 0, 5)
+    version = (0, 0, 6)
 
     def __init__(self, frame):
         super().__init__(frame)

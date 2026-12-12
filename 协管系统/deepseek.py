@@ -44,8 +44,7 @@ class DeepSeek:
                 print(p['Message'])
                 result = self.reDeepSeek(p['Message'], p['SourceName'])
                 reply = result['choices'][0]['message']['content']
-                command = '/tellraw @a {{"rawtext":[{{"text":"<§d小猫娘§f>:§e@{}§a {}"}}]}}'.format(p['SourceName'],reply)
-                self.plugin.game_ctrl.sendwocmd(command)
+                self.plugin.game_ctrl.say_to("@a", f"<§d小猫娘§f>:§e@{p['SourceName']}§a {reply}")
 
     def reDeepOSeek(self, Message: str, playername: str):
         base_url = "https://api.deepseek.com"

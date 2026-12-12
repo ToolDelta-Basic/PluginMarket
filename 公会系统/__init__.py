@@ -16,7 +16,7 @@ from guild.config import Config
 class GuildPlugin(Plugin):
     name = "公会系统"
     author = "星林 & 夏至"
-    version = (0, 1, 1)
+    version = (0, 1, 2)
 
     def __init__(self, frame: ToolDelta):
         super().__init__(frame)

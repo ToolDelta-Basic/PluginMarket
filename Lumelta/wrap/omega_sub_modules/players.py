@@ -21,7 +21,7 @@ class PlayerKit:
         self.player.show(text)
 
     def raw_say(self, raw_text, *args):
-        self.game_ctrl.sendwocmd(f"/tellraw {self.player.getSelector()} {raw_text}")
+        self.game_ctrl.raw_say_to(self.player.getSelector(), raw_text)
 
     def intercept_just_next_input(self, callback, timeout=86400):
         if not timeout: timeout = 86400

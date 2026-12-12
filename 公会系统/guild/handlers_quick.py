@@ -34,8 +34,9 @@ def quick_create_guild(self, player: Player, args: tuple):
     if self.guild_manager.create_guild(player_xuid, player.name, guild_name):
         player.show(f"§l§a公会 §d>> §r已创建公会 §e{guild_name}")
         # 通知所有在线玩家
-        self.game_ctrl.sendcmd(
-            f'/tellraw @a {{"rawtext":[{{"text":"§l§a公会 §d>> §r§e{player.name}§r 创建了公会 §e{guild_name}§r！"}}]}}'
+        self.game_ctrl.say_to(
+            "@a",
+            f"§l§a公会 §d>> §r§e{player.name}§r 创建了公会 §e{guild_name}§r！",
         )
     else:
         player.show("§l§a公会 §d>> §r该公会名已存在")
@@ -99,8 +100,9 @@ def quick_join_guild(self, player: Player, args: tuple):
     inviter = online_inviters[0]  # 可以改进为选择职位最高的
     
     # 发送申请
-    self.game_ctrl.sendcmd(
-        f'/tellraw {inviter} {{"rawtext":[{{"text":"§l§a公会 §d>> §r§e{player.name} §f申请加入公会 §e{target_guild.name}\\n§f输入 §a同意 §f或 §c拒绝"}}]}}'
+    self.game_ctrl.say_to(
+        inviter,
+        f"§l§a公会 §d>> §r§e{player.name} §f申请加入公会 §e{target_guild.name}\n§f输入 §a同意 §f或 §c拒绝",
     )
     player.show(f"已向 {inviter} 发送加入申请")
     
@@ -108,14 +110,13 @@ def quick_join_guild(self, player: Player, args: tuple):
     if reply == "同意":
         if self.guild_manager.add_member(target_guild.name, player.name, inviter):
             player.show(f"§l§a公会 §d>> §r你已加入公会 {target_guild.name}")
-            self.game_ctrl.sendcmd(
-                f'/tellraw {inviter} {{"rawtext":[{{"text":"§l§a公会 §d>> §r已同意申请"}}]}}'
-            )
+            self.game_ctrl.say_to(inviter, "§l§a公会 §d>> §r已同意申请")
             # 通知其他在线成员
             for member in target_guild.members:
                 if member.name in self.game_ctrl.allplayers and member.name != player.name:
-                    self.game_ctrl.sendcmd(
-                        f'/tellraw {member.name} {{"rawtext":[{{"text":"§l§a公会 §d>> §r§e{player.name}§r 加入了公会"}}]}}'
+                    self.game_ctrl.say_to(
+                        member.name,
+                        f"§l§a公会 §d>> §r§e{player.name}§r 加入了公会",
                     )
     elif reply == "拒绝":
         player.show("§l§a公会 §d>> §r你的申请被拒绝了")
@@ -288,8 +289,9 @@ def quick_announcement(self, player: Player, args: tuple):
             # 通知在线成员
             for member in guild.members:
                 if member.name in self.game_ctrl.allplayers:
-                    self.game_ctrl.sendcmd(
-                        f'/tellraw {member.name} {{"rawtext":[{{"text":"§l§a公会 §d>> §r公告已更新，输入 公会 公告 查看"}}]}}'
+                    self.game_ctrl.say_to(
+                        member.name,
+                        "§l§a公会 §d>> §r公告已更新，输入 公会 公告 查看",
                     )
         else:
             player.show("§l§a公会 §d>> §r公告内容无效或过长")

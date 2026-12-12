@@ -14,7 +14,7 @@ from tooldelta import (
 class SignInSystem(Plugin):
     name = "每日签到"
     author = "权威-马牛逼"
-    version = (0, 0, 2)
+    version = (0, 0, 3)
 
     def __init__(self, frame):
         super().__init__(frame)
@@ -168,8 +168,10 @@ class SignInSystem(Plugin):
             0, self.config["签到间隔时间（分钟）"] - elapsed_minutes
         )
         if last_sign_time and remaining_minutes > 0:
-            tellraw_msg = f'{{"rawtext": [{{"text": "{self.config["已签到提示"].format(remaining=remaining_minutes)}"}}]}}'
-            self.game_ctrl.sendwocmd(f"tellraw {player.name} {tellraw_msg}")
+            self.game_ctrl.say_to(
+                player.name,
+                self.config["已签到提示"].format(remaining=remaining_minutes),
+            )
             return
         self.sign_in_data[player.uuid] = {
             "last_sign_time": current_time,
@@ -182,12 +184,15 @@ class SignInSystem(Plugin):
         sign_msg = random.choice(self.config["签到语列表"])
         try:
             self.game_ctrl.sendwocmd(reward_command)
-            tellraw_success_msg = f'{{"rawtext": [{{"text": "{self.config["签到成功提示"].format(sign_msg=sign_msg, reward_desc=reward_desc)}"}}]}}'
-            self.game_ctrl.sendwocmd(f"tellraw {player.name} {tellraw_success_msg}")
+            self.game_ctrl.say_to(
+                player.name,
+                self.config["签到成功提示"].format(
+                    sign_msg=sign_msg, reward_desc=reward_desc
+                ),
+            )
         except Exception as e:
             fmts.print_err(f"签到奖励发放失败：{str(e)}")
-            tellraw_error_msg = '{"rawtext": [{"text": "§c签到失败，请联系管理员"}]}'
-            self.game_ctrl.sendwocmd(f"tellraw {player.name} {tellraw_error_msg}")
+            self.game_ctrl.say_to(player.name, "§c签到失败，请联系管理员")
 
 
 entry = plugin_entry(SignInSystem)
