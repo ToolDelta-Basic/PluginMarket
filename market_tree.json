@@ -312,7 +312,7 @@
     "cmdsender-monitor": {
       "name": "命令发送监视器",
       "author": "ToolDelta",
-      "version": "0.0.1",
+      "version": "0.0.2",
       "plugin-type": "classic"
     },
     "neko-maid-relay-agent-td": {
@@ -582,7 +582,7 @@
     "command_frequency_monitor": {
       "name": "tooldelta_plugin_指令频率监测",
       "author": "Mono",
-      "version": "0.0.6",
+      "version": "0.0.7",
       "plugin-type": "classic"
     },
     "pip": {
