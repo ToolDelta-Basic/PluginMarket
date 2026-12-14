@@ -139,7 +139,7 @@ class CommandFrequencyMonitor(Plugin):
     name = "指令频率监测"
     author = "Mono"
     description = "指令频率监测插件，统计并限制所有插件发送指令的频率"
-    version = (0, 0, 6)
+    version = (0, 0, 7)
 
     # 类级别的原始方法引用，防止插件重载时重复包装
     _originals_stored: ClassVar[bool] = False
@@ -567,7 +567,11 @@ class CommandFrequencyMonitor(Plugin):
         self._original_sendaicmdonly(cmd)
 
     def sendcmd(
-        self, cmd: str, waitForResp: bool = False, timeout: float = 30
+        self,
+        cmd: str,
+        waitForResp: bool = False,
+        timeout: float = 30,
+        use_native: bool = False,
     ) -> Packet_CommandOutput | None:
         """
         发送命令（被重写以监测频率）。
@@ -576,12 +580,15 @@ class CommandFrequencyMonitor(Plugin):
             cmd: Minecraft 命令
             waitForResp: 是否等待返回。默认为 False（参数名遵循框架原始接口）
             timeout: 超时时间，超时则引发 TimeoutError
+            use_native: 是否强制走限速原生通道。默认为 False
 
         Returns:
             Packet_CommandOutput | None: 命令返回结果或None
         """
         if not self._check_block_and_record("player"):
             return None
+        if use_native:
+            return self._original_sendcmd(cmd, waitForResp, timeout, use_native=True)
         return self._original_sendcmd(cmd, waitForResp, timeout)
 
     def sendwocmd(self, cmd: str) -> None:
@@ -596,7 +603,11 @@ class CommandFrequencyMonitor(Plugin):
         self._original_sendwocmd(cmd)
 
     def sendwscmd(
-        self, cmd: str, waitForResp: bool = False, timeout: float = 30
+        self,
+        cmd: str,
+        waitForResp: bool = False,
+        timeout: float = 30,
+        use_native: bool = False,
     ) -> Packet_CommandOutput | None:
         """
         以 WebSocket 身份发送命令（被重写以监测频率）。
@@ -605,12 +616,15 @@ class CommandFrequencyMonitor(Plugin):
             cmd: Minecraft 命令
             waitForResp: 是否等待返回。默认为 False（参数名遵循框架原始接口）
             timeout: 超时时间，超时则引发 TimeoutError
+            use_native: 是否强制走限速原生通道。默认为 False
 
         Returns:
             Packet_CommandOutput | None: 命令返回结果或None
         """
         if not self._check_block_and_record("websocket"):
             return None
+        if use_native:
+            return self._original_sendwscmd(cmd, waitForResp, timeout, use_native=True)
         return self._original_sendwscmd(cmd, waitForResp, timeout)
 
     def get_frequency(self, window_seconds: int) -> float:

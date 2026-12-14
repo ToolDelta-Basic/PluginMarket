@@ -4,7 +4,7 @@ from tooldelta import Plugin, fmts, FrameExit, plugin_entry
 class CommandSenderMonitor(Plugin):
     name = "命令发送监管器"
     author = "ToolDelta"
-    version = (0, 0, 1)
+    version = (0, 0, 2)
 
     def __init__(self, frame):
         super().__init__(frame)
@@ -42,23 +42,35 @@ class CommandSenderMonitor(Plugin):
         fmts.print_suc(f"已{['关闭', '打开'][self.instant_monitor]}指令监测器")
 
     def special_monitor_sendcmd(
-        self, cmd: str, waitForResp: bool = False, timeout: float = 30
+        self,
+        cmd: str,
+        waitForResp: bool = False,
+        timeout: float = 30,
+        use_native: bool = False,
     ):
         if self.instant_monitor:
             fmts.print_with_info(
-                f"发送§a普通§r 指令{'<有返回>' if waitForResp else ''}: {cmd}",
+                f"发送§a普通§r 指令{'<有返回>' if waitForResp else ''}{'<原生>' if use_native else ''}: {cmd}",
                 "§b SCMD §r",
             )
+        if use_native:
+            return self.cached_sendcmd(cmd, waitForResp, timeout, use_native=True)
         return self.cached_sendcmd(cmd, waitForResp, timeout)
 
     def special_monitor_sendwscmd(
-        self, cmd: str, waitForResp: bool = False, timeout: float = 30
+        self,
+        cmd: str,
+        waitForResp: bool = False,
+        timeout: float = 30,
+        use_native: bool = False,
     ):
         if self.instant_monitor:
             fmts.print_with_info(
-                f"发送 §bWS§r 指令{'<有返回>' if waitForResp else ''}: {cmd}",
+                f"发送 §bWS§r 指令{'<有返回>' if waitForResp else ''}{'<原生>' if use_native else ''}: {cmd}",
                 "§b SCMD §r",
             )
+        if use_native:
+            return self.cached_sendwscmd(cmd, waitForResp, timeout, use_native=True)
         return self.cached_sendwscmd(cmd, waitForResp, timeout)
 
     def special_monitor_sendwocmd(self, cmd: str):
