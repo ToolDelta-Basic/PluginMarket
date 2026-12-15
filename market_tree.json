@@ -165,6 +165,12 @@
       "version": "0.0.1",
       "plugin-type": "classic"
     },
+    "文字导入器": {
+      "name": "文本导入器",
+      "author": "SuperScript",
+      "version": "0.0.1",
+      "plugin-type": "classic"
+    },
     "class-plugin-creator": {
       "name": "类式插件创建器",
       "author": "ToolDelta",

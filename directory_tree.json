@@ -168,6 +168,10 @@
         "__init__.py": 0,
         "datas.json": 0
     },
+    "文本导入器": {
+        "__init__.py": 0,
+        "datas.json": 0
+    },
     "类式插件创建器": {
         "__init__.py": 0,
         "datas.json": 0
@@ -336,7 +340,6 @@
                     "恋爱循环.midseq": 0,
                     "稻香.midseq": 0,
                     "苹果香.midseq": 0,
-                    "雪花竞技场[请不要外传].schem": 0,
                     "春节序曲.midseq": 0,
                     "卡农.midseq": 0,
                     "我落泪情绪零碎.midseq": 0,
@@ -402,7 +405,6 @@
                 "恋爱循环.midseq": 0,
                 "稻香.midseq": 0,
                 "苹果香.midseq": 0,
-                "雪花竞技场[请不要外传].schem": 0,
                 "春节序曲.midseq": 0,
                 "卡农.midseq": 0,
                 "我落泪情绪零碎.midseq": 0,
