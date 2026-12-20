@@ -33,7 +33,7 @@ _POS_RE = re.compile(
 
 class BotDetector(Plugin):
     name = "反制机器人"
-    author = "诗白"
+    author = "SBiBai"
     version = (2, 1, 0)
 
     default_cfg = {
