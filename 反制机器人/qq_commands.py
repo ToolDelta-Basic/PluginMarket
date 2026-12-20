@@ -108,7 +108,8 @@ class QQCommands:
             return
         self._dispatch(qqid, group_id, content[len(TRIGGER):].strip())
 
-    def _parse_dict_args(self, args, group_id, qqid, content):
+    @staticmethod
+    def _parse_dict_args(args, group_id, qqid, content):
         """解析 dict 形式的回调参数；返回三元组，或 None 表示本条消息应忽略。"""
         for arg in args:
             if not isinstance(arg, dict):
@@ -126,7 +127,8 @@ class QQCommands:
                 qqid = qqid.get("user_id") or qqid.get("qqid") or qqid.get("id")
         return group_id, qqid, content
 
-    def _fill_positional_args(self, args, group_id, qqid, content):
+    @staticmethod
+    def _fill_positional_args(args, group_id, qqid, content):
         """dict 里没取到的字段，按位置参数 (群号, QQ, 消息) 的类型补齐。"""
         ints, strs = [], []
         for arg in args:
