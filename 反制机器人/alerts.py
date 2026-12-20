@@ -68,7 +68,9 @@ class GroupAlert:
             if not callable(fn):
                 continue
             try:
-                g = fn()
+                # 上一行 callable(fn) 已确保可调用；pylint 无流敏感收窄，
+                # 推断集合混入 getattr 默认值 None 才误报，此处定点压制
+                g = fn()  # pylint: disable=not-callable
             except Exception:
                 continue
             if g:
