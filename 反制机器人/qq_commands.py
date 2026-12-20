@@ -86,35 +86,14 @@ class QQCommands:
         qqid = kwargs.get("qqid") or kwargs.get("sender") or kwargs.get("user_id")
         content = kwargs.get("msg") or kwargs.get("message") or kwargs.get("content")
         # 1) dict 形式
-        for arg in args:
-            if not isinstance(arg, dict):
-                continue
-            if arg.get("post_type") == "message_sent":
-                return  # 机器人自己发出的回显，不处理，防止自问自答
-            if arg.get("message_type") not in (None, "group"):
-                return  # 私聊等非群消息不处理
-            group_id = (
-                group_id or arg.get("group_id") or arg.get("group") or arg.get("gid")
-            )
-            qqid = qqid or arg.get("user_id") or arg.get("qqid") or arg.get("qq")
-            content = content or _text_of(arg)
-            if isinstance(qqid, dict):
-                qqid = qqid.get("user_id") or qqid.get("qqid") or qqid.get("id")
-        # 2) 位置参数形式：按类型收集
-        ints, strs = [], []
-        for arg in args:
-            if isinstance(arg, bool):
-                continue
-            if isinstance(arg, int):
-                ints.append(arg)
-            elif isinstance(arg, str):
-                strs.append(arg)
-        if group_id is None and ints:
-            group_id = ints[0]
-        if qqid is None and len(ints) >= 2:
-            qqid = ints[1]
-        if content is None and strs:
-            content = strs[-1]
+        parsed = self._parse_dict_args(args, group_id, qqid, content)
+        if parsed is None:
+            return
+        group_id, qqid, content = parsed
+        # 2) 位置参数形式补齐
+        group_id, qqid, content = self._fill_positional_args(
+            args, group_id, qqid, content
+        )
         # 3) 统一成 int / str
         group_id = _to_int(group_id)
         qqid = _to_int(qqid)
@@ -129,8 +108,45 @@ class QQCommands:
             return
         self._dispatch(qqid, group_id, content[len(TRIGGER):].strip())
 
+    def _parse_dict_args(self, args, group_id, qqid, content):
+        """解析 dict 形式的回调参数；返回三元组，或 None 表示本条消息应忽略。"""
+        for arg in args:
+            if not isinstance(arg, dict):
+                continue
+            if arg.get("post_type") == "message_sent":
+                return None  # 机器人自己发出的回显，不处理，防止自问自答
+            if arg.get("message_type") not in (None, "group"):
+                return None  # 私聊等非群消息不处理
+            group_id = (
+                group_id or arg.get("group_id") or arg.get("group") or arg.get("gid")
+            )
+            qqid = qqid or arg.get("user_id") or arg.get("qqid") or arg.get("qq")
+            content = content or _text_of(arg)
+            if isinstance(qqid, dict):
+                qqid = qqid.get("user_id") or qqid.get("qqid") or qqid.get("id")
+        return group_id, qqid, content
+
+    def _fill_positional_args(self, args, group_id, qqid, content):
+        """dict 里没取到的字段，按位置参数 (群号, QQ, 消息) 的类型补齐。"""
+        ints, strs = [], []
+        for arg in args:
+            if isinstance(arg, bool):
+                continue
+            if isinstance(arg, int):
+                ints.append(arg)
+            elif isinstance(arg, str):
+                strs.append(arg)
+        if group_id is None and ints:
+            group_id = ints[0]
+        if qqid is None and len(ints) >= 2:
+            qqid = ints[1]
+        if content is None and strs:
+            content = strs[-1]
+        return group_id, qqid, content
+
     # ================= 指令分发 =================
     def _dispatch(self, qqid, group_id, rest):
+        """解析触发词后的子指令并分发。"""
         if not rest:
             self._show_menu(qqid, group_id)
             return
@@ -153,11 +169,13 @@ class QQCommands:
 
     # ================= 权限 =================
     def _is_operator(self, qqid) -> bool:
+        """判断 QQ 号是否在操作员列表中。"""
         if qqid <= 0:
             return False
         return str(qqid) in self.operators
 
     def _deny(self, qqid, group_id):
+        """回复无权限提示。"""
         self._reply(
             qqid,
             group_id,
@@ -167,6 +185,7 @@ class QQCommands:
 
     # ================= 菜单 =================
     def _show_menu(self, qqid, group_id):
+        """发送管理菜单并记录待选择状态。"""
         self._reply(
             qqid,
             group_id,
@@ -183,6 +202,7 @@ class QQCommands:
         }
 
     def _consume_menu_choice(self, qqid, group_id, content) -> bool:
+        """消费菜单数字选择；命中则执行并返回 True。"""
         pending = self._pending_menus.get(qqid)
         if pending is None:
             return False
@@ -205,6 +225,7 @@ class QQCommands:
 
     # ================= 查询类 =================
     def _cmd_stats(self, qqid, group_id):
+        """群指令：统计概览。"""
         stats = self.db.get_stats()
         watching = 0
         watch = getattr(self.plugin, "_watch", None)
@@ -222,6 +243,7 @@ class QQCommands:
         )
 
     def _cmd_list(self, qqid, group_id, params):
+        """群指令：查询信任/黑名单，支持关键词。"""
         if not params or params[0] not in ("信任", "黑名单"):
             self._reply(
                 qqid,
@@ -263,6 +285,7 @@ class QQCommands:
 
     # ================= 操作类（仅操作员） =================
     def _cmd_remove(self, qqid, group_id, params, is_black: bool):
+        """群指令：操作员移出黑名单或信任。"""
         action = "移黑" if is_black else "移信"
         if not self._is_operator(qqid):
             self._deny(qqid, group_id)
@@ -298,4 +321,5 @@ class QQCommands:
 
     # ================= 发送 =================
     def _reply(self, qqid, group_id, text):
+        """回复群消息，自动剥掉颜色码。"""
         self.alerts.reply_group(group_id, _clean(text))
