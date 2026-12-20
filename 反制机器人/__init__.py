@@ -3,9 +3,8 @@
 反制机器人 v2.1
 
 进服验证流程：
-  未信任玩家进服 -> 10秒后私聊发4位验证码 -> 60秒内
-  ① 在聊天栏输入验证码，或
-  ② 移动 5 格
+  未信任玩家进服 -> 10秒后私聊发4位验证码
+  60秒内 ① 在聊天栏输入验证码，或 ② 移动 5 格
   任一即通过 -> 写入信任名单（按XUID，下次免验证）
   输错3次 -> 永久黑名单
   超时 -> 踢出 + 记违规，累计3次 -> 永久黑名单
@@ -38,6 +37,7 @@ class BotDetector(Plugin):
     name = "反制机器人"
     author = "SBiBai"
     version = (2, 1, 0)
+
     default_cfg = {
         "验证码发送延迟(秒)": 10,
         "验证总时长(秒)": 60,
@@ -58,7 +58,6 @@ class BotDetector(Plugin):
         self._lock = threading.RLock()  # 可重入锁：同线程可重复进入
         self._stop = threading.Event()
         self.xuid_api = None
-
         # ---------- 事件监听 ----------
         self.ListenPreload(self.on_preload)
         self.ListenActive(self.on_active)
@@ -66,7 +65,6 @@ class BotDetector(Plugin):
         self.ListenPlayerLeave(self.on_player_leave)
         self.ListenChat(self.on_chat)
         self.ListenFrameExit(self.on_frame_exit)
-
         # ---------- 配置 ----------
         self.cfg, _ = cfg.get_plugin_config_and_version(
             "反制机器人", {}, self.default_cfg, (2, 0, 0)
@@ -79,7 +77,6 @@ class BotDetector(Plugin):
         self.max_violations = max(1, int(self.cfg["最大违规次数"]))
         self.trust_on_pass = bool(self.cfg["通过后加入信任名单"])
         self.alert_enabled = bool(self.cfg["是否启用QQ群报警"])
-
         # ---------- 数据文件 ----------
         try:
             base = self.data_path
@@ -88,7 +85,6 @@ class BotDetector(Plugin):
         except AttributeError:
             data_path = "反制机器人_反机器人数据.json"
         self.db = BotDetectorDB(data_path)
-
         # ---------- QQ报警 + 群聊指令 ----------
         self.alerts = GroupAlert(self, self.cfg)
         self.qq_commands = QQCommands(self, self.db, self.alerts, self.cfg)
@@ -137,12 +133,14 @@ class BotDetector(Plugin):
 
     # ================= XUID 解析 =================
     def _resolve_xuid(self, name, player_xuid=""):
+        """解析玩家 XUID：登录态优先，其次前置 API，最后伪ID兜底。"""
         xuid = str(player_xuid or "").strip()
         if xuid and xuid not in ("0", "None"):
             return xuid
-        if self.xuid_api is not None:
+        api = self.xuid_api
+        if api is not None:
             try:
-                x = self.xuid_api.get_xuid_by_name(name, allow_offline=True)
+                x = api.get_xuid_by_name(name, allow_offline=True)
                 if x:
                     return str(x)
             except Exception as e:
@@ -253,6 +251,7 @@ class BotDetector(Plugin):
 
     # ================= 线程 1：计时（发码 / 超时） =================
     def _timer_loop(self):
+        """后台线程：每秒推进验证计时（发码/超时）。"""
         while not self._stop.is_set():
             try:
                 self._timer_tick()
@@ -261,6 +260,7 @@ class BotDetector(Plugin):
             self._stop.wait(1.0)
 
     def _timer_tick(self):
+        """单次计时推进：到点发码或超时请离。"""
         now = time.monotonic()
         with self._lock:
             items = list(self._watch.items())
@@ -269,8 +269,7 @@ class BotDetector(Plugin):
             if stage == "waiting" and now - info["joined"] >= self.code_delay:
                 self._send_code(xuid, info)
             elif (
-                stage == "coded"
-                and now - info["joined"] >= self.total_seconds
+                stage == "coded" and now - info["joined"] >= self.total_seconds
             ):
                 with self._lock:
                     # 只处理快照里的这一条，防止误伤重进后的新记录
@@ -282,6 +281,7 @@ class BotDetector(Plugin):
 
     # ================= 线程 2：移动检测 =================
     def _move_loop(self):
+        """后台线程：每秒轮询观察表中玩家的位移。"""
         while not self._stop.is_set():
             try:
                 self._move_tick()
@@ -290,6 +290,7 @@ class BotDetector(Plugin):
             self._stop.wait(1.0)
 
     def _move_tick(self):
+        """单次位移轮询：对观察表中的玩家逐个检查。"""
         with self._lock:
             items = [
                 (x, i)
@@ -317,17 +318,18 @@ class BotDetector(Plugin):
         with self._lock:
             if self._watch.get(xuid) is not info:
                 return  # 记录已被替换或移除
-            origin = info.get("origin")
-            if origin is None or origin[0] != dim:
-                info["origin"] = (dim, x, z)  # 换维度/首次取样 -> 重置基准
-                return
-            dx, dz = x - origin[1], z - origin[2]
-            moved = (dx * dx + dz * dz) ** 0.5 >= self.move_blocks
+        origin = info.get("origin")
+        if origin is None or origin[0] != dim:
+            info["origin"] = (dim, x, z)  # 换维度/首次取样 -> 重置基准
+            return
+        dx, dz = x - origin[1], z - origin[2]
+        moved = (dx * dx + dz * dz) ** 0.5 >= self.move_blocks
         if moved:
             self._pass(xuid, info, "移动")  # 锁外调用，避免重入死锁
 
     # ---------- 坐标读取：getPos 优先，/tp 回包兜底 ----------
     def _read_pos(self, info, name):
+        """读取玩家坐标；getPos 优先，失败切 /tp 回包兜底。"""
         if info.get("pos_src") != "tp":
             p = info.get("player")
             res = None
@@ -355,6 +357,7 @@ class BotDetector(Plugin):
 
     @staticmethod
     def _parse_pos(res):
+        """把 getPos 的各种返回形态统一成 (维度, x, z)。"""
         if res is None:
             return None
         try:
@@ -362,8 +365,11 @@ class BotDetector(Plugin):
                 x, z = res.get("x"), res.get("z")
                 if x is None or z is None:
                     return None
-                return (str(res.get("dim", res.get("dimension", 0))),
-                        float(x), float(z))
+                return (
+                    str(res.get("dim", res.get("dimension", 0))),
+                    float(x),
+                    float(z),
+                )
             seq = list(res)
             if len(seq) >= 4:
                 return (str(seq[0]), float(seq[1]), float(seq[3]))
@@ -374,6 +380,7 @@ class BotDetector(Plugin):
         return None
 
     def _pos_by_tp(self, name):
+        """用 /tp 回包解析玩家坐标（getPos 不可用时的兜底）。"""
         cmd = f'/execute as "{name}" at @s run tp @s ~ ~ ~'
         res = None
         try:
@@ -430,6 +437,7 @@ class BotDetector(Plugin):
         fmts.print_suc(f"[反制机器人] {info['name']} 通过真人验证（{how}）")
 
     def _fail_timeout(self, name, xuid):
+        """超时处理：记违规并请离，达上限则永久拉黑。"""
         count = self.db.add_violation(xuid, name)
         self._kick(name, f"未通过真人验证（第{count}次）")
         fmts.print_err(f"[反制机器人] 已请离: {name}（累计第{count}次）")
@@ -446,12 +454,13 @@ class BotDetector(Plugin):
 
     # ================= 底层工具 =================
     def _get_player(self, name):
+        """按名字查玩家对象，兼容多种框架取法。"""
         gc = self.game_ctrl
         for getter in (
             "getPlayersByName", "getplayerbyname", "getPlayerByName"
         ):
             fn = getattr(gc, getter, None)
-            if fn is None:
+            if not callable(fn):
                 continue
             try:
                 res = fn(name)
@@ -468,14 +477,14 @@ class BotDetector(Plugin):
                 return p
         for fallback in ("getAllPlayers", "getOnlinePlayers"):
             fn = getattr(gc, fallback, None)
-            if fn is None:
+            if not callable(fn):
                 continue
             try:
                 for p in fn() or []:
                     if getattr(p, "name", None) == name:
                         return p
             except Exception as e:
-                fmts.print_war(f"[反制机器人] 玩家列表读取失败: {e}")
+                fmts.print_war(f"[反机器人] 玩家列表读取失败: {e}")
         return None
 
     def _tell(self, name, text):
@@ -486,7 +495,7 @@ class BotDetector(Plugin):
                 p.show(text)
                 return True
             except Exception as e:
-                fmts.print_war(f"[反制机器人] player.show 失败，改用 tellraw: {e}")
+                fmts.print_war(f"[反机器人] player.show 失败，改用 tellraw: {e}")
         try:
             payload = json.dumps(
                 {"rawtext": [{"text": text}]}, ensure_ascii=False
@@ -494,17 +503,19 @@ class BotDetector(Plugin):
             self.game_ctrl.sendcmd(f'/tellraw @a[name="{name}"] ' + payload)
             return True
         except Exception as e:
-            fmts.print_war(f"[反制机器人] 私聊发送失败（{name}）: {e}")
+            fmts.print_war(f"[反机器人] 私聊发送失败（{name}）: {e}")
             return False
 
     def _kick(self, name, reason):
+        """踢出玩家，失败只记日志。"""
         try:
             self.game_ctrl.sendcmd(f'/kick "{name}" {reason}')
         except Exception as e:
-            fmts.print_err(f"[反制机器人] 踢出 {name} 失败: {e}")
+            fmts.print_err(f"[反机器人] 踢出 {name} 失败: {e}")
 
     # ================= 控制台指令 =================
     def _console_cb(self, args):
+        """控制台指令回调：拼参后转交指令模块处理。"""
         try:
             text = (
                 args if isinstance(args, str) else " ".join(str(a) for a in args)
@@ -514,7 +525,7 @@ class BotDetector(Plugin):
         try:
             register_console_commands(self, text)
         except Exception as e:
-            fmts.print_err(f"[反制机器人] 控制台指令处理异常: {e}")
+            fmts.print_err(f"[反机器人] 控制台指令处理异常: {e}")
 
 
 entry = plugin_entry(BotDetector)
