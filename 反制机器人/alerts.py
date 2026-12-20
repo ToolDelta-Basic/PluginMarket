@@ -1,0 +1,236 @@
+# -*- coding: utf-8 -*-
+"""
+群消息报警 + 群消息接收
+对接插件：群服互通云链版Ultra版（QQLinkerUltraAPI）
+发送：api_send_group_msg（降级 send_group_msg / sendmsg）
+接收：api_register_message_listener
+"""
+import inspect
+from tooldelta import fmts
+
+
+class GroupAlert:
+    API_NAMES = ("QQLinkerUltraAPI", "群服互通云链版Ultra版")
+    SEND_CANDIDATES = ("api_send_group_msg", "send_group_msg", "sendmsg")
+    LISTEN_CANDIDATES = ("api_register_message_listener", "register_message_listener", "add_message_listener")
+    GROUP_GETTERS = ("api_get_default_group", "get_default_group")
+
+    def __init__(self, plugin, cfg):
+        self.plugin = plugin
+        self.cfg = cfg
+        self.api = None
+        self.on_group_message = None      # 由 __init__.py 注入 qq_commands.handle_raw_message
+        self._send_method = None          # (方法名, 参数顺序)
+        self._default_group = None
+        self._seen_sigs = set()
+        self._register_ok = False
+        self._no_group_warned = False
+
+    # ================= API 获取 =================
+    def _lookup_api(self):
+        for name in self.API_NAMES:
+            for getter_name in ("GetPluginAPI", "get_plugin_api"):
+                getter = getattr(self.plugin, getter_name, None)
+                if getter is None:
+                    getter = getattr(self.plugin.frame, getter_name, None)
+                if getter is None:
+                    continue
+                try:
+                    api = getter(name)
+                except Exception:
+                    api = None
+                if api is not None:
+                    return api
+        return None
+
+    def _get_default_group(self):
+        if self.api is None:
+            return None
+        for gname in self.GROUP_GETTERS:
+            fn = getattr(self.api, gname, None)
+            if fn is None:
+                continue
+            try:
+                g = fn()
+            except Exception:
+                continue
+            if g:
+                return str(g[0] if isinstance(g, (list, tuple)) else g)
+        return None
+
+    # ================= 消息监听注册 =================
+    def setup_message_listener(self):
+        self.api = self._lookup_api()
+        if self.api is None:
+            fmts.print_err("[反机器人] 未找到群服互通插件API，QQ报警不可用")
+            return
+        fmts.print_inf("[反机器人] 已接入 QQLinkerUltraAPI")
+        self._default_group = self._get_default_group()
+
+        for mname in self.LISTEN_CANDIDATES:
+            fn = getattr(self.api, mname, None)
+            if fn is None:
+                continue
+            try:
+                _, names = self._pos_params(fn)
+            except Exception:
+                names = []
+            if self._register_with(fn, mname, names):
+                return
+        fmts.print_err("[反机器人] 所有监听候选方法均注册失败，群聊指令不可用（报警推送仍可用）")
+
+    def _register_with(self, fn, mname, names):
+        """按参数名把回调放到正确位置；参数名看不出来时按 (回调, 群号) 兜底。"""
+        cb = self._on_raw_group_message
+        attempts = []
+        if len(names) <= 1:
+            attempts.append((cb,))
+        else:
+            idx = next((i for i, nm in enumerate(names)
+                        if any(k in nm.lower() for k in ("call", "listen", "func", "cb", "handler"))), None)
+            if idx is None:
+                idx = 0
+            if self._default_group:
+                argv = [self._default_group] * len(names)
+                argv[idx] = cb
+                attempts.append(tuple(argv))
+            attempts.append((cb,))
+
+        for argv in attempts:
+            try:
+                fn(*argv)
+            except TypeError:
+                continue
+            except Exception as e:
+                fmts.print_war(f"[反机器人] {mname} 注册失败: {e}")
+                continue
+            self._register_ok = True
+            fmts.print_suc(f"[反机器人] 群消息监听已注册（方法: {mname}，{len(argv)}个参数）")
+            return True
+
+        try:
+            fn(callback=cb)
+        except Exception as e:
+            fmts.print_war(f"[反机器人] {mname} 注册失败: {e}")
+            return False
+        self._register_ok = True
+        fmts.print_suc(f"[反机器人] 群消息监听已注册（方法: {mname}, 关键字callback）")
+        return True
+
+    @staticmethod
+    def _pos_params(fn):
+        """返回 (位置参数个数, [参数名])；*args 不计入。"""
+        sig = inspect.signature(fn)
+        names = [p.name for p in sig.parameters.values()
+                 if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
+        return len(names), names
+
+    # ================= 群消息回调 =================
+    def _on_raw_group_message(self, *args):
+        key = (len(args), tuple(type(a).__name__ for a in args))
+        if key not in self._seen_sigs:
+            self._seen_sigs.add(key)
+
+            def _brief(a):
+                if isinstance(a, dict):
+                    msg = a.get("message") if a.get("message") is not None else a.get("raw_message")
+                    keys = ",".join(list(a.keys())[:12])
+                    return (f"dict(keys=[{keys}], message_type={a.get('message_type')}, "
+                            f"message={type(msg).__name__}:{str(msg)[:60]})")
+                return f"{type(a).__name__}={str(a)[:40]}"
+
+            fmts.print_inf("[反机器人] 群消息回调参数侦查: " + ", ".join(_brief(a) for a in args))
+        if self.on_group_message is None:
+            return
+        try:
+            self.on_group_message(*args)
+        except Exception as e:
+            fmts.print_err(f"[反机器人] 群消息处理异常: {e}")
+
+    # ================= 报警发送 =================
+    def _pick_send(self):
+        """按参数个数和参数名决定发送方式，不再靠盲试。"""
+        for mname in self.SEND_CANDIDATES:
+            fn = getattr(self.api, mname, None)
+            if fn is None:
+                continue
+            try:
+                n, names = self._pos_params(fn)
+            except Exception:
+                n, names = 2, []
+            if n <= 1:
+                return mname, "text"
+            first = (names[0] if names else "").lower()
+            if any(k in first for k in ("group", "gid", "群", "target", "chat")):
+                return mname, "gt"
+            return mname, "gt"
+        return None, None
+
+    def _send(self, group_id, text):
+        if self.api is None:
+            self.api = self._lookup_api()
+        if self.api is None:
+            fmts.print_err("[反机器人] 未找到群服互通插件API，消息未发送")
+            return False
+
+        if self._send_method is None:
+            mname, order = self._pick_send()
+            if mname is None:
+                fmts.print_err("[反机器人] 所有发送候选方法均不可用，请检查报警接收群号列表")
+                return False
+            if order == "text":
+                fmts.print_war(f"[反机器人] {mname} 只接受单参数，报警将无法指定群号")
+            self._send_method = (mname, order)
+            fmts.print_suc(f"[反机器人] 报警通道接通（方法: {mname}，顺序: {order}）")
+
+        mname, order = self._send_method
+        fn = getattr(self.api, mname, None)
+        if fn is None:
+            self._send_method = None
+            return False
+        try:
+            if order == "text":
+                fn(text)
+            else:
+                fn(group_id, text)
+            return True
+        except Exception as e:
+            fmts.print_err(f"[反机器人] 报警发送失败（{mname}/{order}）: {e}")
+            return False
+
+    def _target_groups(self):
+        groups = [str(g) for g in (self.cfg.get("报警接收群号列表") or [])]
+        if not groups and self._default_group:
+            groups = [self._default_group]
+        if not groups and not self._no_group_warned:
+            self._no_group_warned = True
+            fmts.print_war("[反机器人] 报警接收群号列表为空，且未取到默认群，报警不会发出")
+        return groups
+
+    def broadcast(self, text):
+        """向所有报警群推送一条消息，返回是否至少成功一次。"""
+        ok = False
+        for g in self._target_groups():
+            ok = self._send(g, text) or ok
+        return ok
+
+    def reply_group(self, group_id, text):
+        """供 QQ 指令模块调用：向指定群回一条消息。"""
+        return self._send(str(group_id), text)
+
+    # ================= 事件报警 =================
+    def on_kick(self, name, xuid, count):
+        mx = self.cfg.get("最大违规次数", "?")
+        self.broadcast(
+            f"⚠️ 疑似机器人已请离\n玩家: {name}\nXUID: {xuid}\n"
+            f"违规: 第{count}次/{mx}（累计达上限将永久拉黑）"
+        )
+
+    def on_ban(self, name, xuid, count):
+        self.broadcast(
+            f"🚫 已写入永久黑名单\n玩家: {name}\nXUID: {xuid}\n"
+            f"累计违规: {count}次\n该账号再次进服将被自动请离"
+        )
+
+    def on_blacklist_block(self, name, xuid):
+        self.broadcast(f"⛔ 黑名单玩家尝试进服，已拦截\n玩家: {name}\nXUID: {xuid}")
