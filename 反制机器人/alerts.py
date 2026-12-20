@@ -42,6 +42,7 @@ class GroupAlert:
 
     # ================= API 获取 =================
     def _lookup_api(self):
+        """按候选名查找群服互通插件API，找不到返回 None。"""
         for name in self.API_NAMES:
             for getter_name in ("GetPluginAPI", "get_plugin_api"):
                 getter = getattr(self.plugin, getter_name, None)
@@ -58,11 +59,12 @@ class GroupAlert:
         return None
 
     def _get_default_group(self):
+        """读取群服互通插件的默认报警群号。"""
         api = self.api
         if api is None:
             return None
         for gname in self.GROUP_GETTERS:
-            fn = getattr(api, gname, None)
+            fn: Any = getattr(api, gname, None)
             if not callable(fn):
                 continue
             try:
@@ -157,11 +159,13 @@ class GroupAlert:
 
     # ================= 群消息回调 =================
     def _on_raw_group_message(self, *args):
+        """群消息回调：首次见到的参数形态打印一次侦查日志，再转交处理器。"""
         key = (len(args), tuple(type(a).__name__ for a in args))
         if key not in self._seen_sigs:
             self._seen_sigs.add(key)
 
             def _brief(a):
+                """把回调参数压成一行简短描述，便于日志排查。"""
                 if isinstance(a, dict):
                     msg = a.get("message")
                     if msg is None:
@@ -200,6 +204,7 @@ class GroupAlert:
         return None, None
 
     def _send(self, group_id, text):
+        """向指定群发送文本；首次调用时探测可用的发送方法。"""
         if self.api is None:
             self.api = self._lookup_api()
         if self.api is None:
@@ -237,6 +242,7 @@ class GroupAlert:
             return False
 
     def _target_groups(self):
+        """取报警目标群列表：配置优先，回退默认群。"""
         groups = [str(g) for g in (self.cfg.get("报警接收群号列表") or [])]
         if not groups and self._default_group:
             groups = [self._default_group]
